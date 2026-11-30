@@ -24,6 +24,10 @@ The file `font/nunito-latin.woff2` is the Latin subset (weights 600–800) from 
 
 The bird, obstacles, skies, hills, houses, ground and koeksister are original paintings made for this game, cut out and tiled, then shipped as compressed WebP in `assets/`. Anatomy reference photos (not included in the game) are listed in `assets` source notes: Patty McGann (CC BY 2.0), Sumeet Moghe (CC BY-SA 3.0), and Ken and Nyetta (CC BY 2.0), via Wikimedia Commons. They were used only to check the hadeda's shape. No stock sprites.
 
+### Hettie's wardrobe (v8)
+
+The protea crown, night-watch beanie and straw brim were seeded with an image generator from Hettie's own flight painting as the style reference, then keyed, cut, colour-matched to the flight body and placed by hand on the rig's crown attach point. The doek variants (match-day green, Launch Week gold) and the bronze sheen are recolours of the original paintings. Sources and keys sit outside the game; the shipped layers are in `js/pack-wardrobe.js` (built by `tools/pack-wardrobe.py`).
+
 ## Sound
 
 The hadeda calls are real field recordings of hadeda ibises (*Bostrychia hagedash hagedash*) in Pretoria, South Africa, recorded by **JMK** ([Wikimedia Commons user JMK](https://commons.wikimedia.org/wiki/User:JMK)) and used and adapted under the [Creative Commons Attribution-ShareAlike 4.0 International licence](https://creativecommons.org/licenses/by-sa/4.0/) (CC BY-SA 4.0).

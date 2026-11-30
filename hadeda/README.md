@@ -10,13 +10,23 @@ Open `index.html` in a browser. No build step. Paths are relative, so a static h
 
 ## Play
 
-Tap, click, or press space to flap. Each gap you clear is one point. A 10c coin waits in some gaps; ten of them make one ZarBuck (Z$1). Old saves convert each koeksister into one 10c coin. Best score and coins stay in `localStorage` under `hadeda_flap_v1`.
+Tap, click, or press space to flap. The wing's power stroke starts on the tap, so the lift you feel is the downbeat you see. Each gap you clear is one point. A 10c coin waits in about half the gaps (always the first); ten of them make one ZarBuck (Z$1). A near miss pays 10c. The purse shows whole ZarBucks plus a ten-pip meter for the change. Prices are whole ZarBucks.
 
-The first flight of each day pays an early-bird bonus: 10c plus 2c for each day of the streak, up to seven days. Hettie calls out milestones at 10, 25, 50 and 100. After 30, one gate in four bobs slowly up and down.
+The first flight of each day pays an early-bird bonus: 10 coins plus 2 for each day of the streak, up to seven days. Missions pay Z$1–2. Hettie calls out milestones at 10, 25, 50 and 100.
 
-Medals land at 10, 20, 40 and 80. The suburb changes with the score: dawn chorus, high sun, veld gold, stoep lights.
+The first ten pipes teach: wide, slow, and gentle. After pipe 10 two rare events can turn up, never back to back: a loose-change gap worth double, and a short updraft she can ride. After 30, one gate in four bobs slowly up and down.
 
-The wardrobe spends coins on scarves, hats, and wing sheen, plus a one-hit stoep shield, a wider opening for the first ten gaps, and more 10c coins. None of that is required to fly. "One more flap" plays a two-second stand-in card. No advert SDK is loaded.
+Medals land at 10, 20, 40 and 80. The game-over card keeps a Weekly Log, *Jou beste hierdie week*, which resets every Monday. The suburb changes with the score: dawn chorus, high sun, veld gold, stoep lights.
+
+### Hettie se kas
+
+Looks only, in two slots. **Op die kop** (one at a time): everyday pink doek (free), match-day green doek Z$3, protea crown Z$5, night-watch beanie Z$6, straw brim Z$8, and the Launch Week Doek, which is earned, never sold (score 10+ during launch week; dates in `LAUNCH_WEEK` in `js/game.js`). Hats sit over the pink doek; the green and launch doeks replace it, so a hat never stacks on a doek. **Vere**: natural feathers (free) or bronze sheen Z$4. Every item is a painted layer on Hettie's rig, and the kas shows her flying in the highlighted outfit. Take something off and she goes back to the pink doek. Nothing in the kas changes physics or the earn rate.
+
+"One more flap" (once per run) and "Double this flight's coins" play a two-second stand-in card for a rewarded advert. No advert SDK is loaded and there are no in-app purchases.
+
+### Saves
+
+Progress stays in `localStorage` under `hadeda_flap_v1` (save v5). Old koeksister saves (v3 and older) convert each koeksister into one 10c coin. The v5 migration retires the old stoep shield, wider stoep and loose-change kit and refunds every coin spent on it. Settings → *Move your progress* copies a short `HF1-…` code that loads the same progress in the other build (the test link or the APK).
 
 ## Query knobs
 
@@ -24,7 +34,10 @@ The wardrobe spends coins on scarves, hats, and wing sheen, plus a one-hit stoep
 - `?scene=title|play|over|shop&still=1` holds a frame
 - `?tod=dawn|day|sunset|night` picks the sky
 - `?sheet=bird` is the model sheet
-- `?sheet=hettie` is Hettie's flight set (wing up/mid/down, glide, painted near-miss and crash faces); add `&tod=night` for the night grade
+- `?sheet=hettie` is Hettie's flap cycle (eight frames from the rig, glide, painted near-miss and crash); add `&tod=night` for the night grade or `&skin=<item>` for an outfit
+- `?scene=shop&skin=<item>&wear=<item>,<item>` opens the kas on an item, wearing others
+- `?event=loose|gust` forces a loose-change gap or an updraft early on
+- `?launch=open|closed` or `?today=YYYY-MM-DD` tests the Launch Week Doek window and the Weekly Log
 - `?scene=play&still=1&near=1` or `&crash=1` holds a near-miss or crash frame
 - `?bot&from=40` starts the autopilot at score 40; `&botcrash=6` makes it give up after 6 s
 - `?hit=1` draws hitboxes
