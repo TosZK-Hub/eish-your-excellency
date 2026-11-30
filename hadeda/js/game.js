@@ -30,14 +30,20 @@ const FLAP_V = -432;
 const BIRD_R = 14;
 const KEY = "hadeda_flap_v1";
 
+// Hettie se kas. Two slots: one thing on her head, one wing finish. Every
+// item is a painted layer on the rig. The hats sit over her everyday pink
+// doek; the green doek replaces it. A beanie never stacks on a doek.
 const SKINS = [
-  { id: "classic", name: "Protea doek", cost: 0, line: "Hettie's everyday pink." },
-  { id: "scarf", name: "Bok-green doek", cost: 30, line: "Her match-day neckerchief." },
-  { id: "protea", name: "Protea crown", cost: 50, line: "A little flower from the veld." },
-  { id: "beanie", name: "Night watch", cost: 60, line: "For the late flight home." },
-  { id: "bronze", name: "Bronze sheen", cost: 40, line: "When the sun catches the wing." },
-  { id: "straw", name: "Straw brim", cost: 80, line: "A long weekend on the stoep." },
+  { id: "classic", slot: "head", name: "Everyday pink doek", cost: 0, line: "Hettie's own. Always in the kas." },
+  { id: "scarf", slot: "head", name: "Match-day green doek", cost: 30, line: "For the big game on the stoep." },
+  { id: "protea", slot: "head", name: "Protea crown", cost: 50, line: "A little flower from the veld." },
+  { id: "beanie", slot: "head", name: "Night-watch beanie", cost: 60, line: "For the late flight home." },
+  { id: "straw", slot: "head", name: "Straw brim", cost: 80, line: "A long weekend on the stoep." },
+  { id: "natural", slot: "finish", name: "Natural feathers", cost: 0, line: "The green-bronze she was born with." },
+  { id: "bronze", slot: "finish", name: "Bronze sheen", cost: 40, line: "When the sun catches the wing." },
 ];
+const FREE_ITEMS = ["classic", "natural"];
+const itemById = (id) => SKINS.find((x) => x.id === id);
 
 const UPGRADES = [
   {
@@ -212,8 +218,9 @@ let lastDay = "";
 let streak = 0;
 let titleCallT = 0;
 let runCoins = 0;
-let skin = "classic";
-let owned = ["classic"];
+let head = "classic";
+let finish = "natural";
+let owned = ["classic", "natural"];
 let preview = "classic";
 let gapLevel = 0;
 let sweetLevel = 0;
@@ -306,9 +313,15 @@ function loadSave() {
     coins = Number.isFinite(d.coins) ? Math.max(0, Math.floor(d.coins)) : 0;
     // v3 and older counted koeksisters. Each old koeksister becomes one 10c coin.
     if ((d.v | 0) < 4 && coins > 0) migratedFrom = coins;
-    if (Array.isArray(d.owned) && d.owned.includes("classic")) owned = d.owned.slice();
-    if (typeof d.skin === "string" && owned.includes(d.skin)) skin = d.skin;
-    preview = skin;
+    if (Array.isArray(d.owned)) owned = d.owned.filter((id) => typeof id === "string" && itemById(id));
+    for (const id of FREE_ITEMS) if (!owned.includes(id)) owned.push(id);
+    // v4 had one slot (`skin`); bronze was a skin. Split it into head + finish.
+    const oldSkin = typeof d.skin === "string" ? d.skin : "classic";
+    const wantHead = typeof d.head === "string" ? d.head : oldSkin === "bronze" ? "classic" : oldSkin;
+    const wantFinish = typeof d.finish === "string" ? d.finish : oldSkin === "bronze" ? "bronze" : "natural";
+    if (itemById(wantHead)?.slot === "head" && owned.includes(wantHead)) head = wantHead;
+    if (itemById(wantFinish)?.slot === "finish" && owned.includes(wantFinish)) finish = wantFinish;
+    preview = head;
     gapLevel = clamp(d.gap | 0, 0, 3);
     sweetLevel = clamp(d.sweet | 0, 0, 2);
     shields = clamp(d.shields | 0, 0, 3);
@@ -341,7 +354,8 @@ function save() {
         best,
         coins,
         owned,
-        skin,
+        head,
+        finish,
         gap: gapLevel,
         sweet: sweetLevel,
         shields,
@@ -877,7 +891,7 @@ function resumeGame() {
 
 function openShop() {
   shopFrom = mode === "over" ? "over" : "title";
-  preview = skin;
+  preview = head;
   mode = "shop";
   renderShop();
   syncUI();
@@ -891,7 +905,7 @@ function openShop() {
 }
 
 function closeShop() {
-  preview = skin;
+  preview = head;
   mode = shopFrom || "title";
   if (mode === "over") fillOver();
   syncUI();
@@ -901,30 +915,29 @@ function renderShop() {
   document.getElementById("shop-coins").textContent = fmtZ(coins);
   const sm = document.getElementById("shop-meter");
   if (sm) sm.style.setProperty("--fill", String(coins % 10));
-  const grid = document.getElementById("shop-skins");
-  grid.innerHTML = "";
-  for (const s of SKINS) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "skin-card" + (preview === s.id ? " is-pick" : "") + (skin === s.id ? " is-on" : "");
-    const have = owned.includes(s.id);
-    const price = have ? (skin === s.id ? "Wearing" : "Owned") : fmtPrice(s.cost);
-    btn.innerHTML =
-      '<span class="skin-name">' +
-      s.name +
-      "</span>" +
-      '<span class="skin-line">' +
-      s.line +
-      "</span>" +
-      '<span class="skin-price">' +
-      price +
-      "</span>";
-    btn.addEventListener("pointerdown", (e) => {
-      e.stopPropagation();
-      preview = s.id;
-      renderShop();
-    });
-    grid.appendChild(btn);
+  for (const [slot, gridId] of [["head", "shop-skins"], ["finish", "shop-finish"]]) {
+    const grid = document.getElementById(gridId);
+    if (!grid) continue;
+    grid.innerHTML = "";
+    for (const s of SKINS.filter((x) => x.slot === slot)) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const on = isWearing(s.id);
+      btn.className = "skin-card" + (preview === s.id ? " is-pick" : "") + (on ? " is-on" : "");
+      const have = owned.includes(s.id);
+      const price = have ? (on ? "Wearing" : "Owned") : fmtPrice(s.cost);
+      btn.appendChild(itemThumb(s.id));
+      btn.insertAdjacentHTML(
+        "beforeend",
+        '<span class="skin-name">' + s.name + '</span><span class="skin-line">' + s.line + '</span><span class="skin-price">' + price + "</span>"
+      );
+      btn.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+        preview = s.id;
+        renderShop();
+      });
+      grid.appendChild(btn);
+    }
   }
   const ups = document.getElementById("shop-ups");
   ups.innerHTML = "";
@@ -956,12 +969,17 @@ function renderShop() {
     row.appendChild(b);
     ups.appendChild(row);
   }
-  const s = SKINS.find((x) => x.id === preview) || SKINS[0];
+  const s = itemById(preview) || SKINS[0];
   const bar = document.getElementById("shop-action");
   const have = owned.includes(s.id);
-  if (have && skin === s.id) {
+  const free = FREE_ITEMS.includes(s.id);
+  bar.classList.remove("is-need");
+  if (have && isWearing(s.id) && free) {
     bar.textContent = "Wearing " + s.name;
     bar.disabled = true;
+  } else if (have && isWearing(s.id)) {
+    bar.textContent = "Take off " + s.name;
+    bar.disabled = false;
   } else if (have) {
     bar.textContent = "Wear " + s.name;
     bar.disabled = false;
@@ -970,13 +988,22 @@ function renderShop() {
     bar.disabled = false;
   } else {
     bar.textContent = "Need " + fmtZ(s.cost - coins) + " more";
+    bar.classList.add("is-need");
     bar.disabled = false;
   }
   bar.onclick = (e) => {
     e.stopPropagation();
+    if (have && isWearing(s.id)) {
+      // Take it off: back to the everyday doek / natural feathers.
+      if (s.slot === "head") head = "classic";
+      else finish = "natural";
+      preview = s.slot === "head" ? "classic" : "natural";
+      save();
+      renderShop();
+      return;
+    }
     if (have) {
-      skin = s.id;
-      preview = s.id;
+      wear(s.id);
       save();
       renderShop();
       return;
@@ -990,13 +1017,68 @@ function renderShop() {
     }
     coins -= s.cost;
     owned.push(s.id);
-    skin = s.id;
-    preview = s.id;
+    wear(s.id);
     audio.coin();
     save();
     renderShop();
     syncUI();
   };
+}
+
+function isWearing(id) {
+  return head === id || finish === id;
+}
+
+function wear(id) {
+  const it = itemById(id);
+  if (!it) return;
+  if (it.slot === "head") head = id;
+  else finish = id;
+}
+
+// The outfit to show: in the kas, the highlighted item tried on over what
+// she is wearing in the other slot.
+function outfitFor(id) {
+  const it = itemById(id);
+  if (!it) return { head, finish };
+  return it.slot === "head" ? { head: id, finish } : { head, finish: id };
+}
+
+// A small painted portrait of Hettie in one item, for the kas cards.
+const thumbCache = {};
+function itemThumb(id) {
+  const c = document.createElement("canvas");
+  c.className = "skin-thumb";
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  c.width = Math.round(120 * dpr);
+  c.height = Math.round(64 * dpr);
+  const g = c.getContext("2d");
+  if (thumbCache[id + dpr]) {
+    g.drawImage(thumbCache[id + dpr], 0, 0);
+    return c;
+  }
+  if (!artReady()) return c;
+  const it = itemById(id);
+  g.scale(dpr, dpr);
+  g.save();
+  if (it.slot === "head") {
+    g.translate(50, 36);
+    g.scale(1.45, 1.45);
+    g.translate(-14, 22);
+    drawHadeda(g, { wing: 0.12, head: id, finish: "natural", time: 0.4 });
+  } else {
+    g.translate(64, 50);
+    g.scale(0.44, 0.44);
+    drawHadeda(g, { wing: 0.95, head: "classic", finish: id, time: 0.4 });
+  }
+  g.restore();
+  thumbCache[id + dpr] = c;
+  const copy = document.createElement("canvas");
+  copy.className = "skin-thumb";
+  copy.width = c.width;
+  copy.height = c.height;
+  copy.getContext("2d").drawImage(c, 0, 0);
+  return copy;
 }
 
 function buyUpgrade(id) {
@@ -1085,11 +1167,20 @@ function update(dt) {
         callAnim = 1;
       }
     } else {
+      // Try-on: Hettie flies on the spot in the highlighted outfit, using the
+      // same beat as in play so the fit can be judged in motion.
       bird.x = 196;
-      bird.y = 214 + Math.sin(time * 1.8) * 4;
+      const cyc = (time % 0.62) / 1;
+      bird.y = 214 + Math.sin(time * 1.8) * 4 - (cyc < 0.2 ? 0 : Math.sin(((cyc - 0.2) / 0.42) * Math.PI) * 2);
       bird.rot = -0.12;
-      wing = Math.sin(time * 4.4) * 0.65;
-      wingRising = Math.cos(time * 4.4) > 0;
+      if (cyc < BEAT_LEN) {
+        const s = strokeAt(cyc, 0.3);
+        wing = s.w;
+        wingRising = s.rising;
+      } else {
+        wing = 0.85 + (0.3 - 0.85) * Math.min(1, (cyc - BEAT_LEN) / 0.3);
+        wingRising = false;
+      }
     }
   }
 
@@ -1442,13 +1533,14 @@ function render() {
   ctx.rotate(bird.rot);
   ctx.scale(bird.sx * scale, bird.sy * scale);
   if (invuln > 0 && Math.sin(time * 28) > 0) ctx.globalAlpha = 0.55;
-  const showSkin = mode === "shop" ? preview : skin;
+  const look = mode === "shop" ? outfitFor(preview) : { head, finish };
   const birdTod = mode === "play" || mode === "dead" ? tod : theme === "night" ? 2.75 : theme === "sunset" ? 1.75 : theme === "dawn" ? 0.2 : 1.05;
   drawHadeda(ctx, {
     wing,
     rising: wingRising,
     blink,
-    skin: showSkin,
+    head: look.head,
+    finish: look.finish,
     beak: mode === "title" ? beak : 0,
     time,
     vy: mode === "play" ? bird.vy : 0,
@@ -1594,12 +1686,13 @@ function renderBirdSheet() {
   });
   const skins = ["classic", "scarf", "protea", "beanie", "bronze", "straw"];
   skins.forEach((s, i) => {
+    const look = s === "bronze" ? { head: "classic", finish: "bronze" } : { head: s, finish: "natural" };
     const col = i % 3;
     const row = Math.floor(i / 3);
     ctx.save();
     ctx.translate(70 + col * 120, 340 + row * 150);
     ctx.scale(1.05, 1.05);
-    drawHadeda(ctx, { wing: 0.4, skin: s, time });
+    drawHadeda(ctx, { wing: 0.4, ...look, time });
     ctx.restore();
     ctx.fillStyle = "#2A221C";
     ctx.font = "700 12px Nunito, sans-serif";
@@ -1727,9 +1820,12 @@ function applyStill() {
     coins = Math.max(coins, +(params.get("coins") || 86));
     mode = "shop";
     preview = params.get("skin") || "scarf";
-    if (params.get("skin")) {
-      skin = preview;
-      if (!owned.includes(skin)) owned = owned.concat([skin]);
+    if (params.get("wear")) {
+      for (const id of params.get("wear").split(",")) {
+        if (!itemById(id)) continue;
+        if (!owned.includes(id)) owned = owned.concat([id]);
+        wear(id);
+      }
     }
     theme = "day";
     camera = 160;
@@ -1773,6 +1869,7 @@ function boot() {
       const pic = coinImage();
       const icon = document.getElementById("coin-icon");
       if (pic && icon) icon.src = pic.src;
+      if (mode === "shop") renderShop();
     })
     .catch(() => {});
   if (migratedFrom > 0 && !freezeSave) {
@@ -1935,8 +2032,9 @@ document.getElementById("btn-reset").addEventListener("pointerdown", (e) => {
   e.stopPropagation();
   best = 0;
   coins = 0;
-  owned = ["classic"];
-  skin = "classic";
+  owned = ["classic", "natural"];
+  head = "classic";
+  finish = "natural";
   preview = "classic";
   gapLevel = 0;
   sweetLevel = 0;

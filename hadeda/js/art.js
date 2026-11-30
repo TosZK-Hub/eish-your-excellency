@@ -1,5 +1,5 @@
 // Painted world. Sprites are compressed WebP; this file only places them.
-import { wingLayers } from "./rig.js";
+import { wingLayers, ATTACH } from "./rig.js";
 
 const R = 390 / 1080;
 
@@ -40,6 +40,7 @@ const PACKED = [
   "powerlines", "pylon", "coin10c", "body_hettie", "body_hettie_shock", "body_hettie_crash", "scarf_bow",
 ];
 
+const HAT_FILES = ["hat_protea_back", "hat_protea_front", "hat_beanie", "hat_straw"];
 const img = {};
 const darkWing = {};
 const greenScarf = {};
@@ -90,6 +91,32 @@ function tinted(source, color, alpha) {
   return c;
 }
 
+// Bronze sheen finish: an overlay grade from warm gold at the leading edge to
+// deep bronze at the tips, keeping the painted feather detail underneath.
+function bronzed(source) {
+  const c = document.createElement("canvas");
+  c.width = source.width;
+  c.height = source.height;
+  const g = c.getContext("2d");
+  g.drawImage(source, 0, 0);
+  const grad = g.createLinearGradient(c.width, 0, 0, c.height);
+  grad.addColorStop(0, "#f2c27a");
+  grad.addColorStop(0.45, "#c98a44");
+  grad.addColorStop(1, "#6e4220");
+  g.globalCompositeOperation = "overlay";
+  g.globalAlpha = 0.55;
+  g.fillStyle = grad;
+  g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = "source-atop";
+  g.globalAlpha = 0.08;
+  g.fillStyle = "#c4843c";
+  g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = "destination-in";
+  g.globalAlpha = 1;
+  g.drawImage(source, 0, 0);
+  return c;
+}
+
 export function loadArt() {
   if (ready) return Promise.resolve();
   const jobs = FILES.map((name) => loadOne(name).then((el) => { img[name] = el; }));
@@ -98,8 +125,14 @@ export function loadArt() {
       Promise.all(PACKED.map((name) => loadOne(name, m.ART[name]).then((el) => { img[name] = el; })))
     )
   );
+  jobs.push(
+    import("./pack-wardrobe.js").then((m) =>
+      Promise.all(HAT_FILES.map((name) => loadOne(name, m.WARDROBE[name]).then((el) => { img[name] = el; })))
+    )
+  );
   return Promise.all(jobs).then(() => {
     img.hills = img.hills_v4;
+    for (const key of HAT_FILES) nightTint[key] = tinted(img[key], "#1c2752", 0.36);
     // Hettie Hadida: a side-on painted flight body with her mascot face,
     // aligned to the v4 rig so the wing pivots stay put. Shock and crash
     // are painted faces on the same pose; the doek bow is drawn last.
@@ -110,7 +143,7 @@ export function loadArt() {
     greenScarf.bow = recolourScarf(img.scarf_bow);
     for (const key of ["wing_up", "wing_mid", "wing_down"]) {
       darkWing[key] = tinted(img[key], "#140e16", 0.48);
-      bronzeWing[key] = tinted(img[key], "#c4843c", 0.42);
+      bronzeWing[key] = bronzed(img[key]);
     }
     // Night grade for the bird: a cool moonlit wash drawn over each piece.
     for (const key of ["body_hettie", "body_hettie_shock", "body_hettie_crash", "scarf_bow", "wing_up", "wing_mid", "wing_down"]) {
@@ -496,15 +529,19 @@ export function drawHadeda(ctx, opt = {}) {
   const shoulderX = -BODY_W / 2 + 0.48 * BODY_W;
   const shoulderY = -bodyH / 2 + 0.36 * bodyH;
   const layers = wingLayers(opt.wing ?? 0, !!opt.rising);
-  const skin = opt.skin || "classic";
-  const pack = skin === "bronze" ? bronzeWing : img;
+  // Outfit: one headwear item plus a wing finish. `skin` is the old single slot.
+  const legacy = opt.skin || "classic";
+  const head = opt.head || (legacy === "bronze" ? "classic" : legacy);
+  const finish = opt.finish || (legacy === "bronze" ? "bronze" : "natural");
+  const skin = finish === "bronze" ? "bronze" : head;
+  const pack = finish === "bronze" ? bronzeWing : img;
   const night = Math.max(0, Math.min(1, opt.night || 0));
   const glide = Math.max(0, Math.min(1, opt.glide || 0));
   const shock = Math.max(0, Math.min(1, opt.shock || 0));
   const time = opt.time || 0;
   // Glide: the open wing lifts a touch and holds, primaries trembling.
   const wingTilt = glide * (-0.32 + Math.sin(time * 17) * 0.025);
-  const green = skin === "scarf";
+  const green = head === "scarf";
   const crash = Math.max(0, Math.min(1, opt.crash || 0));
   const paintedFace = crash > 0.4 || shock > 0.15;
 
@@ -519,6 +556,7 @@ export function drawHadeda(ctx, opt = {}) {
     }
   }
   ctx.globalAlpha = 1;
+  drawHat(ctx, head, bodyH, night, "back");
   let bodyImg = green ? greenScarf.body || body : body;
   let bodyNight = green ? nightTint.green : nightTint.body_hettie;
   if (crash > 0.4 && img.body_hettie_crash) {
@@ -534,7 +572,7 @@ export function drawHadeda(ctx, opt = {}) {
     ctx.drawImage(bodyNight, -BODY_W / 2, -bodyH / 2, BODY_W, bodyH);
     ctx.globalAlpha = 1;
   }
-  drawSkin(ctx, skin, BODY_W, bodyH, time);
+  drawHat(ctx, head, bodyH, night, "front");
   // Painted shock/crash faces already carry the expression; keep the lid for
   // a blink or for when she is down after a crash.
   if (paintedFace) {
@@ -546,9 +584,9 @@ export function drawHadeda(ctx, opt = {}) {
   }
   for (const L of layers) {
     ctx.globalAlpha = L.alpha;
-    const source = skin === "bronze" ? pack[L.key] : img[L.key];
+    const source = pack[L.key];
     drawWing(ctx, L.key, source, shoulderX, shoulderY, bodyH, false, wingTilt + L.rot, L.scale);
-    if (night > 0.02 && skin !== "bronze") {
+    if (night > 0.02 && finish !== "bronze") {
       ctx.globalAlpha = L.alpha * night;
       drawWing(ctx, L.key, nightTint[L.key], shoulderX, shoulderY, bodyH, false, wingTilt + L.rot, L.scale);
     }
@@ -676,57 +714,33 @@ function drawLid(ctx, bw, bh, night = 0) {
   ctx.fill();
 }
 
-function drawSkin(ctx, skin, bw, bh, time) {
-  if (skin === "classic" || skin === "bronze") return;
-  const neckX = -bw / 2 + 0.56 * bw;
-  const neckY = -bh / 2 + 0.48 * bh;
-  const headX = -bw / 2 + 0.64 * bw;
-  const headY = -bh / 2 + 0.18 * bh;
-  if (skin === "protea") {
-    ctx.save();
-    ctx.translate(headX, headY);
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      ctx.fillStyle = i % 2 ? "#d84e72" : "#f2a0b4";
-      ctx.beginPath();
-      ctx.ellipse(Math.cos(a) * 3.4, Math.sin(a) * 3.4, 2.2, 6.4, a + Math.PI / 2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = "#f7f3ea";
-    ctx.beginPath();
-    ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    return;
+// Painted headwear on the crown attach point. Each layer is a painting keyed
+// to the flight body: `w` is its width as a share of the body, `a` the point
+// on the painting that sits on the crown, `d` a nudge in body widths.
+const HAT = {
+  protea: { back: "hat_protea_back", front: "hat_protea_front", w: 0.215, a: [0.5, 0.78], d: [-0.004, 0.058], rot: -0.2 },
+  beanie: { front: "hat_beanie", w: 0.178, a: [0.52, 0.86], d: [-0.008, 0.052], rot: -0.16 },
+  straw: { front: "hat_straw", w: 0.25, a: [0.45, 0.8], d: [-0.006, 0.05], rot: -0.1 },
+};
+export const HEADWEAR_WITH_DOEK = new Set(["protea", "beanie", "straw"]);
+function drawHat(ctx, head, bodyH, night, layer) {
+  const spec = HAT[head];
+  if (!spec || !spec[layer]) return;
+  const pic = img[spec[layer]];
+  if (!pic) return;
+  const cx = -BODY_W / 2 + (ATTACH.crown[0] + spec.d[0]) * BODY_W;
+  const cy = -bodyH / 2 + ATTACH.crown[1] * bodyH + spec.d[1] * BODY_W;
+  const w = BODY_W * spec.w;
+  const h = w * (pic.height / pic.width);
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(spec.rot);
+  ctx.drawImage(pic, -spec.a[0] * w, -spec.a[1] * h, w, h);
+  if (night > 0.02 && nightTint[spec[layer]]) {
+    ctx.globalAlpha = night;
+    ctx.drawImage(nightTint[spec[layer]], -spec.a[0] * w, -spec.a[1] * h, w, h);
   }
-  if (skin === "beanie") {
-    ctx.fillStyle = "#243044";
-    ctx.beginPath();
-    ctx.ellipse(headX, headY + 4, 12, 8, -0.1, Math.PI, 0);
-    ctx.quadraticCurveTo(headX + 8, headY - 14, headX, headY - 16);
-    ctx.quadraticCurveTo(headX - 10, headY - 12, headX - 12, headY + 4);
-    ctx.fill();
-    ctx.fillStyle = "#f4efe4";
-    ctx.beginPath();
-    ctx.arc(headX + 1, headY - 15, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-    return;
-  }
-  if (skin === "straw") {
-    ctx.fillStyle = "#e7c78a";
-    ctx.beginPath();
-    ctx.ellipse(headX, headY + 6, 16, 4.2, -0.05, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#f3d7a4";
-    ctx.beginPath();
-    ctx.moveTo(headX - 8, headY + 4);
-    ctx.quadraticCurveTo(headX - 4, headY - 12, headX + 2, headY - 14);
-    ctx.quadraticCurveTo(headX + 10, headY - 10, headX + 8, headY + 4);
-    ctx.fill();
-    ctx.fillStyle = "#2c6b4a";
-    roundRect(ctx, headX - 7, headY + 2, 14, 2.6, 1);
-    ctx.fill();
-  }
+  ctx.restore();
 }
 
 function roundRect(ctx, x, y, w, h, r) {

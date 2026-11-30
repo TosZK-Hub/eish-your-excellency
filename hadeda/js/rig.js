@@ -52,12 +52,16 @@ export function wingLayers(w, rising = false) {
   }
   const t = (a.s - s) / (a.s - b.s);
   const ang = a.ang + (b.ang - a.ang) * t;
-  const mixB = smooth(0.46, 0.54, t);
+  const mixB = smooth(0.44, 0.56, t);
   const fold = rising ? 0.9 + 0.1 * Math.abs(s) : 1;
-  const out = [];
-  if (mixB < 0.999) out.push({ key: a.key, rot: ang - a.ang, alpha: 1, scale: fold });
-  if (mixB > 0.001) out.push({ key: b.key, rot: ang - b.ang, alpha: mixB, scale: fold });
-  return out;
+  const A = { key: a.key, rot: ang - a.ang, alpha: 1, scale: fold };
+  const B = { key: b.key, rot: ang - b.ang, alpha: 1, scale: fold };
+  if (mixB <= 0.001) return [A];
+  if (mixB >= 0.999) return [B];
+  // Hand-over: both paintings sit at the same angle, fully opaque (a one- or
+  // two-frame smear), and the outgoing one dissolves on top. No see-through
+  // wing ever shows.
+  return [A, B, { ...A, alpha: 1 - mixB }];
 }
 
 // Stroke curve after a tap, in seconds. The downbeat (power stroke) starts on
