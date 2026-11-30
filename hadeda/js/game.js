@@ -39,10 +39,43 @@ const SKINS = [
   { id: "protea", slot: "head", name: "Protea crown", cost: 50, line: "A little flower from the veld." },
   { id: "beanie", slot: "head", name: "Night-watch beanie", cost: 60, line: "For the late flight home." },
   { id: "straw", slot: "head", name: "Straw brim", cost: 80, line: "A long weekend on the stoep." },
+  { id: "launch", slot: "head", name: "Launch Week Doek", cost: 0, earn: true, line: "Earned, never sold: score 10+ in launch week." },
   { id: "natural", slot: "finish", name: "Natural feathers", cost: 0, line: "The green-bronze she was born with." },
   { id: "bronze", slot: "finish", name: "Bronze sheen", cost: 40, line: "When the sun catches the wing." },
 ];
 const FREE_ITEMS = ["classic", "natural"];
+
+// Launch Week Doek window (local dates, inclusive). Set to the real launch
+// week before release. Test knobs: ?launch=open|closed, ?today=YYYY-MM-DD.
+const LAUNCH_WEEK = { start: "2026-12-07", end: "2026-12-13", score: 10 };
+function isoToday() {
+  const q = params.get("today");
+  if (q && /^\d{4}-\d{2}-\d{2}$/.test(q)) return q;
+  const d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function launchOpen() {
+  const k = params.get("launch");
+  if (k === "open") return true;
+  if (k === "closed") return false;
+  const d = isoToday();
+  return d >= LAUNCH_WEEK.start && d <= LAUNCH_WEEK.end;
+}
+function fmtLaunchDates() {
+  const m = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const a = LAUNCH_WEEK.start.split("-").map(Number);
+  const b = LAUNCH_WEEK.end.split("-").map(Number);
+  return a[2] + (a[1] === b[1] ? "" : " " + m[a[1] - 1]) + "–" + b[2] + " " + m[b[1] - 1];
+}
+
+// Weekly Log: the best score since this Monday, kept on the phone.
+function mondayKey() {
+  const [y, mo, da] = isoToday().split("-").map(Number);
+  const d = new Date(y, mo - 1, da);
+  const back = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - back);
+  return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+}
 const itemById = (id) => SKINS.find((x) => x.id === id);
 
 // Retired v4 kit (refunded on the v5 save migration). Nothing for sale may
@@ -204,6 +237,10 @@ let lastDay = "";
 let streak = 0;
 let titleCallT = 0;
 let runCoins = 0;
+let weekKey = "";
+let weekBest = 0;
+let weekNew = false;
+let launchEarnedNow = false;
 let head = "classic";
 let finish = "natural";
 let owned = ["classic", "natural"];
@@ -337,6 +374,8 @@ function loadSave() {
     missionN = Math.max(0, d.missionN | 0);
     if (typeof d.day === "string") lastDay = d.day;
     streak = Math.max(0, Math.min(7, d.streak | 0));
+    if (typeof d.week === "string") weekKey = d.week;
+    weekBest = Math.max(0, d.weekBest | 0);
   } catch (err) {
     /* private mode or bad JSON — start fresh */
   }
@@ -363,6 +402,8 @@ function save() {
         missionN,
         day: lastDay,
         streak,
+        week: weekKey,
+        weekBest,
         v: 5,
       })
     );
@@ -661,6 +702,18 @@ function showOver() {
     best = score;
     newBest = true;
   } else newBest = false;
+  const wk = mondayKey();
+  if (weekKey !== wk) {
+    weekKey = wk;
+    weekBest = 0;
+  }
+  weekNew = score > weekBest && score > 0;
+  if (weekNew) weekBest = score;
+  launchEarnedNow = false;
+  if (score >= LAUNCH_WEEK.score && launchOpen() && !owned.includes("launch")) {
+    owned.push("launch");
+    launchEarnedNow = true;
+  }
   save();
   mode = "over";
   fillOver();
@@ -709,6 +762,23 @@ function fillOver() {
   const tier = medalTier(score);
   const nextAt = tier === "iris" ? null : tier === "gold" ? 80 : tier === "silver" ? 40 : tier === "bronze" ? 20 : 10;
   document.getElementById("over-next").textContent = nextAt ? "Next medal at " + nextAt : "The whole suburb heard you.";
+  const wl = document.getElementById("over-week");
+  if (wl) {
+    if (weekKey !== mondayKey()) {
+      weekKey = mondayKey();
+      weekBest = 0;
+    }
+    wl.textContent = "Jou beste hierdie week: " + weekBest + (weekNew ? " · nuut!" : "");
+    wl.classList.toggle("is-new", weekNew);
+  }
+  const ll = document.getElementById("over-launch");
+  if (ll) {
+    ll.hidden = !(launchEarnedNow || (launchOpen() && !owned.includes("launch")));
+    ll.textContent = launchEarnedNow
+      ? "Launch Week Doek earned! It's in Hettie se kas."
+      : "Launch week: score " + LAUNCH_WEEK.score + "+ to earn the Launch Week Doek.";
+    ll.classList.toggle("is-new", launchEarnedNow);
+  }
   const mission = MISSIONS[missionIx] || MISSIONS[0];
   const line = document.getElementById("over-mission");
   if (line) {
@@ -967,7 +1037,7 @@ function renderShop() {
       const on = isWearing(s.id);
       btn.className = "skin-card" + (preview === s.id ? " is-pick" : "") + (on ? " is-on" : "");
       const have = owned.includes(s.id);
-      const price = have ? (on ? "Wearing" : "Owned") : fmtPrice(s.cost);
+      const price = have ? (on ? "Wearing" : "Owned") : s.earn ? "Earned only · " + fmtLaunchDates() : fmtPrice(s.cost);
       btn.appendChild(itemThumb(s.id));
       btn.insertAdjacentHTML(
         "beforeend",
@@ -995,6 +1065,9 @@ function renderShop() {
   } else if (have) {
     bar.textContent = "Wear " + s.name;
     bar.disabled = false;
+  } else if (s.earn) {
+    bar.textContent = launchOpen() ? "Score " + LAUNCH_WEEK.score + "+ this week to earn it" : "Earned in launch week · " + fmtLaunchDates();
+    bar.disabled = true;
   } else if (coins >= s.cost) {
     bar.textContent = "Unlock " + s.name + "  ·  " + fmtPrice(s.cost);
     bar.disabled = false;
@@ -1095,9 +1168,17 @@ function importCode(raw) {
 }
 // Later fields (the Weekly Log, earned items) append here.
 function codeExtras() {
-  return [];
+  return [dayNum(weekKey), weekBest];
 }
-function applyCodeExtras() {}
+function applyCodeExtras(x) {
+  if (x.length >= 2 && x[0]) {
+    const k = dayKeyFromNum(x[0]);
+    if (k === mondayKey()) {
+      weekKey = k;
+      weekBest = Math.max(weekBest, x[1]);
+    }
+  }
+}
 
 function isWearing(id) {
   return head === id || finish === id;
@@ -1898,6 +1979,9 @@ function applyStill() {
     obstacles = [
       { kind: "jac", variant: 0, x: -20, gapTop: 280, gapBot: 560, scored: true, coin: null },
     ];
+    weekKey = mondayKey();
+    weekBest = Math.max(weekBest, score);
+    weekNew = true;
     fillOver();
   } else if (scene === "shop") {
     coins = Math.max(coins, +(params.get("coins") || 86));
@@ -2156,6 +2240,8 @@ document.getElementById("btn-reset").addEventListener("pointerdown", (e) => {
   head = "classic";
   finish = "natural";
   preview = "classic";
+  weekKey = "";
+  weekBest = 0;
   hintSeen = false;
   save();
   toast("Progress cleared");

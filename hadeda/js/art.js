@@ -43,11 +43,13 @@ const PACKED = [
 const HAT_FILES = ["hat_protea_back", "hat_protea_front", "hat_beanie", "hat_straw"];
 const img = {};
 const darkWing = {};
-const greenScarf = {};
 const nightTint = {};
 
-// The "Bok-green doek" skin: shift only the pink neckerchief pixels to green.
-function recolourScarf(source, minY = 0) {
+// Doek variants: shift only the pink neckerchief pixels, keeping the painted
+// shading and print. Match-day green, and the earned Launch Week gold.
+const DOEK = { scarf: [30, 128, 78], launch: [200, 136, 38] };
+const doekSet = { scarf: {}, launch: {} };
+function recolourScarf(source, minY = 0, pal = DOEK.scarf) {
   const c = document.createElement("canvas");
   c.width = source.width;
   c.height = source.height;
@@ -61,7 +63,7 @@ function recolourScarf(source, minY = 0) {
     if (d[i + 3] < 200 || r < gr + 45 || r < b + 15 || b < gr - 15) continue;
     const l = r * 0.3 + gr * 0.59 + b * 0.11;
     const k = l / 150;
-    d[i] = 30 * k + 8; d[i + 1] = 128 * k + 10; d[i + 2] = 78 * k + 8;
+    d[i] = Math.min(255, pal[0] * k + 8); d[i + 1] = Math.min(255, pal[1] * k + 10); d[i + 2] = Math.min(255, pal[2] * k + 8);
   }
   g.putImageData(data, 0, 0);
   return c;
@@ -137,10 +139,17 @@ export function loadArt() {
     // aligned to the v4 rig so the wing pivots stay put. Shock and crash
     // are painted faces on the same pose; the doek bow is drawn last.
     img.body = img.body_hettie;
-    greenScarf.body = recolourScarf(img.body_hettie, 0.33);
-    greenScarf.shock = recolourScarf(img.body_hettie_shock, 0.33);
-    greenScarf.crash = recolourScarf(img.body_hettie_crash, 0.33);
-    greenScarf.bow = recolourScarf(img.scarf_bow);
+    for (const id of Object.keys(DOEK)) {
+      const set = doekSet[id];
+      set.body = recolourScarf(img.body_hettie, 0.33, DOEK[id]);
+      set.shock = recolourScarf(img.body_hettie_shock, 0.33, DOEK[id]);
+      set.crash = recolourScarf(img.body_hettie_crash, 0.33, DOEK[id]);
+      set.bow = recolourScarf(img.scarf_bow, 0, DOEK[id]);
+      set.nBody = tinted(set.body, "#1c2752", 0.36);
+      set.nShock = tinted(set.shock, "#1c2752", 0.36);
+      set.nCrash = tinted(set.crash, "#1c2752", 0.36);
+      set.nBow = tinted(set.bow, "#1c2752", 0.36);
+    }
     for (const key of ["wing_up", "wing_mid", "wing_down"]) {
       darkWing[key] = tinted(img[key], "#140e16", 0.48);
       bronzeWing[key] = bronzed(img[key]);
@@ -151,10 +160,6 @@ export function loadArt() {
     }
     nightTint.dark = {};
     for (const key of ["wing_up", "wing_mid", "wing_down"]) nightTint.dark[key] = tinted(darkWing[key], "#1c2752", 0.36);
-    nightTint.green = tinted(greenScarf.body, "#1c2752", 0.36);
-    nightTint.greenShock = tinted(greenScarf.shock, "#1c2752", 0.36);
-    nightTint.greenCrash = tinted(greenScarf.crash, "#1c2752", 0.36);
-    nightTint.greenBow = tinted(greenScarf.bow, "#1c2752", 0.36);
     ready = true;
   });
 }
@@ -541,7 +546,7 @@ export function drawHadeda(ctx, opt = {}) {
   const time = opt.time || 0;
   // Glide: the open wing lifts a touch and holds, primaries trembling.
   const wingTilt = glide * (-0.32 + Math.sin(time * 17) * 0.025);
-  const green = head === "scarf";
+  const doek = doekSet[head] && doekSet[head].body ? doekSet[head] : null;
   const crash = Math.max(0, Math.min(1, opt.crash || 0));
   const paintedFace = crash > 0.4 || shock > 0.15;
 
@@ -557,14 +562,14 @@ export function drawHadeda(ctx, opt = {}) {
   }
   ctx.globalAlpha = 1;
   drawHat(ctx, head, bodyH, night, "back");
-  let bodyImg = green ? greenScarf.body || body : body;
-  let bodyNight = green ? nightTint.green : nightTint.body_hettie;
+  let bodyImg = doek ? doek.body : body;
+  let bodyNight = doek ? doek.nBody : nightTint.body_hettie;
   if (crash > 0.4 && img.body_hettie_crash) {
-    bodyImg = green ? (greenScarf.crash || img.body_hettie_crash) : img.body_hettie_crash;
-    bodyNight = green ? nightTint.greenCrash : nightTint.body_hettie_crash;
+    bodyImg = doek ? doek.crash : img.body_hettie_crash;
+    bodyNight = doek ? doek.nCrash : nightTint.body_hettie_crash;
   } else if (shock > 0.15 && img.body_hettie_shock) {
-    bodyImg = green ? (greenScarf.shock || img.body_hettie_shock) : img.body_hettie_shock;
-    bodyNight = green ? nightTint.greenShock : nightTint.body_hettie_shock;
+    bodyImg = doek ? doek.shock : img.body_hettie_shock;
+    bodyNight = doek ? doek.nShock : nightTint.body_hettie_shock;
   }
   ctx.drawImage(bodyImg, -BODY_W / 2, -bodyH / 2, BODY_W, bodyH);
   if (night > 0.02 && bodyNight) {
@@ -593,7 +598,7 @@ export function drawHadeda(ctx, opt = {}) {
   }
   ctx.globalAlpha = 1;
   // The bow rides on top so the wing never hides it.
-  drawBow(ctx, green ? greenScarf.bow : img.scarf_bow, green ? nightTint.greenBow : nightTint.scarf_bow,
+  drawBow(ctx, doek ? doek.bow : img.scarf_bow, doek ? doek.nBow : nightTint.scarf_bow,
     bodyH, time, opt.vy || 0, night, shock);
   ctx.restore();
 }

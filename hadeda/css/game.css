@@ -613,3 +613,7 @@ h1 .flap { color: var(--protea); }
 .code-btns { display: flex; gap: 8px; margin-top: 6px; }
 .shop-note { color: var(--muted); font-size: 12px; font-weight: 700; margin: 12px 2px 4px; text-align: center; }
 .meta-line .coin-meter { vertical-align: middle; margin: 0 0 0 6px; }
+.week-line { margin: 2px 0 0; font-weight: 800; font-size: 14px; color: var(--ink, #2a221c); }
+.week-line.is-new { color: #b4456a; }
+.launch-line { margin: 2px 0 0; font-weight: 800; font-size: 13px; color: #a2671c; }
+.launch-line.is-new { color: #1f7a49; }
