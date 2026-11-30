@@ -233,6 +233,8 @@ let obstacles = [];
 let particles = [];
 let rings = [];
 let flyers = [];
+let gusts = [];
+let lastEventAt = -9;
 let floaters = [];
 let wingT = 0;
 let beatT = 9;
@@ -429,20 +431,24 @@ function medalName(n) {
   return { iris: "Iridescent", gold: "Gold", silver: "Silver", bronze: "Bronze" }[medalTier(n)] || "—";
 }
 
+// Tuned for the v8 flap (gravity 1450, flap -432, lift on the downbeat).
+// Pipes 0-9 teach: wide, slow, and they open up a little less each time.
+// From pipe 10 the squeeze ramps to a late-game floor that stays fair.
 function difficulty(n) {
   let gap;
   let speed;
   let spacing;
-  if (n < 5) {
-    gap = 292;
-    speed = 136;
-    spacing = 308;
+  if (n < 10) {
+    const u = n / 9;
+    gap = 304 + (262 - 304) * u;
+    speed = 132 + (150 - 132) * u;
+    spacing = 322 + (298 - 322) * u;
   } else {
-    const t = clamp((n - 5) / 30, 0, 1);
+    const t = clamp((n - 10) / 32, 0, 1);
     const e = t * t * (3 - 2 * t);
-    gap = 270 + (186 - 270) * e;
-    speed = 148 + (226 - 148) * e;
-    spacing = 296 + (240 - 296) * e;
+    gap = 262 + (190 - 262) * e;
+    speed = 150 + (224 - 150) * e;
+    spacing = 298 + (244 - 298) * e;
   }
   gap = Math.min(gap, GROUND_Y - 168);
   return { gap, speed, spacing };
@@ -461,14 +467,27 @@ function spawn(x) {
   const gap = d.gap;
   const half = gap / 2;
   // First gates wander less, so the opening teaches instead of punishing.
-  const harsh = spawned < 2 ? 0 : spawned < 4 ? 0.45 : spawned < 9 ? 0.75 : 1;
+  const harsh = spawned < 2 ? 0 : spawned < 4 ? 0.35 : spawned < 7 ? 0.6 : spawned < 10 ? 0.8 : 1;
   const mid = (76 + half + GROUND_Y - 76 - half) / 2;
   let center = spawned < 2 ? 392 : lastCenter * 0.85 + mid * 0.15 + (rand() * 2 - 1) * 124 * harsh;
+  // Fair: never ask for a climb or a drop she cannot make between two gates.
+  if (spawned >= 2) center = clamp(center, lastCenter - 190, lastCenter + 150);
   center = clamp(center, 76 + half, GROUND_Y - 76 - half);
   lastCenter = center;
   const kind = kindFor(spawned);
   const chance = 0.55;
   const hasCoin = spawned === 0 || rand() < chance;
+  // Rare events after pipe 10, never two in a row: a loose-change gap worth
+  // double, or a short updraft she can ride.
+  let loose = false;
+  if (spawned >= 11 && spawned - lastEventAt >= 4) {
+    const r = rand();
+    if (r < 0.1) loose = true;
+    else if (r < 0.18) gusts.push({ x: x + d.spacing * 0.52, w: 130, born: time });
+    if (loose || r < 0.18) lastEventAt = spawned;
+  }
+  if (params.get("event") === "loose" && spawned === 3) loose = true;
+  if (params.get("event") === "gust" && spawned === 2) gusts.push({ x: x + d.spacing * 0.52, w: 130, born: time });
   obstacles.push({
     kind,
     variant: spawned % 3,
@@ -476,7 +495,7 @@ function spawn(x) {
     gapTop: center - half,
     gapBot: center + half,
     scored: false,
-    coin: hasCoin ? { y: center + (rand() * 26 - 13), taken: false } : null,
+    coin: hasCoin || loose ? { y: center + (rand() * 26 - 13), taken: false, v: loose ? 2 : 1 } : null,
   });
   if (score >= 31 && spawned % 4 === 3) {
     const o = obstacles[obstacles.length - 1];
@@ -498,6 +517,39 @@ function maybeSpawn() {
   if (lastObs.x + spacing < W + 30) spawn(lastObs.x + spacing);
 }
 
+// An updraft column: pale wind ribbons and a few petals lifting through it.
+function drawGust(c, g) {
+  const top = 70;
+  const bot = GROUND_Y - 40;
+  c.save();
+  const grad = c.createLinearGradient(g.x - g.w / 2, 0, g.x + g.w / 2, 0);
+  grad.addColorStop(0, "rgba(255,255,255,0)");
+  grad.addColorStop(0.5, "rgba(255,255,255,0.16)");
+  grad.addColorStop(1, "rgba(255,255,255,0)");
+  c.fillStyle = grad;
+  c.fillRect(g.x - g.w / 2, top, g.w, bot - top);
+  c.lineCap = "round";
+  for (let i = 0; i < 7; i++) {
+    const ph = (time * 0.9 + i / 7) % 1;
+    const y = bot - ph * (bot - top);
+    const x = g.x - g.w * 0.36 + (i % 4) * g.w * 0.24 + Math.sin(time * 2 + i) * 6;
+    c.globalAlpha = Math.sin(ph * Math.PI) * 0.8;
+    c.strokeStyle = "#FFF8F1";
+    c.lineWidth = 2.8;
+    c.beginPath();
+    c.moveTo(x, y + 34);
+    c.quadraticCurveTo(x + 9, y + 14, x + 2, y);
+    c.stroke();
+    if (i % 2 === 0) {
+      c.fillStyle = i % 4 === 0 ? "#B9A2E0" : "#F4C3CB";
+      c.beginPath();
+      c.ellipse(x + 10, y - 6, 3.2, 1.8, time * 3 + i, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+  c.restore();
+}
+
 function resetRun() {
   score = 0;
   runCoins = 0;
@@ -510,6 +562,8 @@ function resetRun() {
   rings = [];
   flyers = [];
   floaters = [];
+  gusts = [];
+  lastEventAt = -9;
   bird = makeBird();
   bird.x = BIRD_X;
   bird.y = 400;
@@ -1273,6 +1327,19 @@ function update(dt) {
     if (invuln > 0) invuln -= dt;
 
     maybeSpawn();
+    for (const g of gusts) {
+      g.x -= d.speed * dt;
+      // Riding the updraft: a soft, capped lift while she is inside it.
+      if (bird.x > g.x - g.w / 2 && bird.x < g.x + g.w / 2) {
+        bird.vy -= 980 * dt;
+        if (bird.vy < -260) bird.vy = -260;
+        if (!g.felt) {
+          g.felt = true;
+          floaters.push({ text: "Updraft!", x: bird.x + 10, y: bird.y - 34, vy: -30, life: 0.9, color: "#E7F6EC" });
+        }
+      }
+    }
+    gusts = gusts.filter((g) => g.x > -200);
     for (const o of obstacles) {
       o.x -= d.speed * dt;
       if (o.bob) {
@@ -1328,9 +1395,11 @@ function update(dt) {
         const dy = bird.y - cy;
         if (dx * dx + dy * dy < 32 * 32) {
           o.coin.taken = true;
-          coins += 1;
-          runCoins += 1;
-          noteMission("sweets", 1);
+          const v = o.coin.v || 1;
+          coins += v;
+          runCoins += v;
+          noteMission("sweets", v);
+          if (v > 1) floaters.push({ text: "Loose change! +" + v * 10 + "c", x: bird.x - 10, y: bird.y - 30, vy: -32, life: 0.9, color: "#FFE7A8" });
           audio.coin();
           if (coins % 10 === 0) {
             floaters.push({ text: "+Z$1", x: bird.x + 6, y: bird.y - 44, vy: -34, life: 0.9, color: "#FFE7A8" });
@@ -1510,10 +1579,22 @@ function render() {
 
   if (mode === "play" || mode === "dead" || mode === "over" || mode === "ad" || mode === "pause" || mode === "count") {
     for (const o of obstacles) drawGate(ctx, o);
+    for (const g of gusts) drawGust(ctx, g);
     for (const o of obstacles) {
       if (!o.coin || o.coin.taken) continue;
       const spec = GATE[o.kind];
-      drawCoin(ctx, o.x + spec.w * 0.5, o.coin.y, time, 1);
+      const cx = o.x + spec.w * 0.5;
+      if (o.coin.v > 1) {
+        ctx.save();
+        ctx.globalAlpha = 0.28 + Math.sin(time * 5) * 0.08;
+        ctx.fillStyle = "#FFE7A8";
+        ctx.beginPath();
+        ctx.arc(cx, o.coin.y, 30, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        drawCoin(ctx, cx - 9, o.coin.y + 4, time + 0.4, 0.9);
+        drawCoin(ctx, cx + 9, o.coin.y - 4, time, 0.9);
+      } else drawCoin(ctx, cx, o.coin.y, time, 1);
     }
   }
   drawGround(ctx, camera);
