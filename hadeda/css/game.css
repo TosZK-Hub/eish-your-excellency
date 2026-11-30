@@ -596,3 +596,20 @@ h1 .flap { color: var(--protea); }
 @media (prefers-reduced-motion: reduce) {
   .btn, #score.pop, #coin-pill.pop, .hettie-pose, .hettie-say.is-call { animation: none; transition: none; }
 }
+
+.code-row .up-copy { width: 100%; }
+.code-box {
+  width: 100%;
+  margin: 8px 0 4px;
+  padding: 8px 10px;
+  border: 2px solid #e4d6c6;
+  border-radius: 10px;
+  font: 700 13px/1.2 ui-monospace, Menlo, Consolas, monospace;
+  color: var(--ink, #2a221c);
+  background: #fffaf4;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.code-btns { display: flex; gap: 8px; margin-top: 6px; }
+.shop-note { color: var(--muted); font-size: 12px; font-weight: 700; margin: 12px 2px 4px; text-align: center; }
+.meta-line .coin-meter { vertical-align: middle; margin: 0 0 0 6px; }

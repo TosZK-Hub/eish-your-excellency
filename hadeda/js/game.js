@@ -45,29 +45,9 @@ const SKINS = [
 const FREE_ITEMS = ["classic", "natural"];
 const itemById = (id) => SKINS.find((x) => x.id === id);
 
-const UPGRADES = [
-  {
-    id: "shield",
-    name: "Stoep shield",
-    line: "Brush one obstacle. It pops, you carry on.",
-    max: 3,
-    costs: [10, 10, 10],
-  },
-  {
-    id: "gap",
-    name: "Wider stoep",
-    line: "The first ten gaps open a little more.",
-    max: 3,
-    costs: [20, 40, 70],
-  },
-  {
-    id: "sweet",
-    name: "Loose change",
-    line: "10c coins show up more often.",
-    max: 2,
-    costs: [30, 60],
-  },
-];
+// Retired v4 kit (refunded on the v5 save migration). Nothing for sale may
+// change physics or the earn rate.
+const RETIRED_KIT = { shield: 10, gap: [20, 40, 70], sweet: [30, 60] };
 
 const THEME_NAME = {
   dawn: "Dawn chorus",
@@ -93,11 +73,15 @@ const MISSIONS = [
 // Currency: the pickup is a 10c coin; ten of them make one ZarBuck (Z$1).
 // Everything is stored and priced in 10c coins internally.
 function fmtZ(c) {
+  // The purse shows whole ZarBucks; the 10-pip meter beside it shows the change.
+  return "Z$" + Math.floor(Math.max(0, c | 0) / 10);
+}
+
+// Small payouts (a pickup, a near miss, the early-bird bonus) read as coins.
+function fmtCoins(c) {
   const n = Math.max(0, c | 0);
-  const z = Math.floor(n / 10);
-  const cents = (n % 10) * 10;
-  if (!cents) return "Z$" + z;
-  return z ? "Z$" + z + " + " + cents + "c" : cents + "c";
+  if (n % 10 === 0 && n >= 10) return "Z$" + n / 10;
+  return n === 1 ? "10c" : n + " coins";
 }
 
 // ---- Hettie Hadida (Kleinspan character): poses and lines ----
@@ -158,7 +142,7 @@ function todayKey() {
 }
 
 function fmtPrice(c) {
-  return c % 10 ? "Z$" + (c / 10).toFixed(2) : "Z$" + c / 10;
+  return "Z$" + Math.ceil(c / 10);
 }
 
 const FEATHERS = ["#7A6556", "#C4B09A", "#1F7A49", "#A56B32", "#EFE6DA", "#3EAA72"];
@@ -180,6 +164,8 @@ const coinEl = document.getElementById("coin-count");
 const coinPill = document.getElementById("coin-pill");
 const coinMeter = document.getElementById("coin-meter");
 let migratedFrom = 0;
+let kitRefund = 0;
+let saveMigrated = false;
 
 function showCoins() {
   coinEl.textContent = fmtZ(coins);
@@ -222,9 +208,6 @@ let head = "classic";
 let finish = "natural";
 let owned = ["classic", "natural"];
 let preview = "classic";
-let gapLevel = 0;
-let sweetLevel = 0;
-let shields = 0;
 let muted = false;
 let sfxOn = true;
 let musicOn = true;
@@ -322,9 +305,21 @@ function loadSave() {
     if (itemById(wantHead)?.slot === "head" && owned.includes(wantHead)) head = wantHead;
     if (itemById(wantFinish)?.slot === "finish" && owned.includes(wantFinish)) finish = wantFinish;
     preview = head;
-    gapLevel = clamp(d.gap | 0, 0, 3);
-    sweetLevel = clamp(d.sweet | 0, 0, 2);
-    shields = clamp(d.shields | 0, 0, 3);
+    // v5: the Stoep shield, Wider stoep and Loose change kit is gone. Give
+    // back every coin spent on it (held shields at 10 coins each).
+    if ((d.v | 0) < 5) {
+      const gap = clamp(d.gap | 0, 0, 3);
+      const sweet = clamp(d.sweet | 0, 0, 2);
+      const held = clamp(d.shields | 0, 0, 3);
+      let refund = held * RETIRED_KIT.shield;
+      for (let i = 0; i < gap; i++) refund += RETIRED_KIT.gap[i];
+      for (let i = 0; i < sweet; i++) refund += RETIRED_KIT.sweet[i];
+      if (refund > 0) {
+        coins += refund;
+        kitRefund = refund;
+      }
+      saveMigrated = true;
+    }
     if (typeof d.sfx === "boolean" || typeof d.music === "boolean") {
       sfxOn = d.sfx !== false;
       musicOn = d.music !== false;
@@ -356,9 +351,6 @@ function save() {
         owned,
         head,
         finish,
-        gap: gapLevel,
-        sweet: sweetLevel,
-        shields,
         mute: !sfxOn && !musicOn,
         sfx: sfxOn,
         music: musicOn,
@@ -369,7 +361,7 @@ function save() {
         missionN,
         day: lastDay,
         streak,
-        v: 4,
+        v: 5,
       })
     );
   } catch (err) {
@@ -423,7 +415,7 @@ function noteMission(id, n) {
   if (missionN >= mission.goal) {
     missionPaid = true;
     coins += mission.reward;
-    floaters.push({ text: "+" + fmtZ(mission.reward), x: bird.x, y: bird.y - 40, vy: -36, life: 0.9, color: "#FFE7A8" });
+    floaters.push({ text: "+" + fmtCoins(mission.reward), x: bird.x, y: bird.y - 40, vy: -36, life: 0.9, color: "#FFE7A8" });
     caption = "Mission done";
     captionT = 1.6;
     missionIx = (missionIx + 1) % MISSIONS.length;
@@ -452,7 +444,6 @@ function difficulty(n) {
     speed = 148 + (226 - 148) * e;
     spacing = 296 + (240 - 296) * e;
   }
-  if (n < 10) gap += gapLevel * 22;
   gap = Math.min(gap, GROUND_Y - 168);
   return { gap, speed, spacing };
 }
@@ -476,7 +467,7 @@ function spawn(x) {
   center = clamp(center, 76 + half, GROUND_Y - 76 - half);
   lastCenter = center;
   const kind = kindFor(spawned);
-  const chance = 0.55 + sweetLevel * 0.18;
+  const chance = 0.55;
   const hasCoin = spawned === 0 || rand() < chance;
   obstacles.push({
     kind,
@@ -540,11 +531,6 @@ function resetRun() {
   captionT = 0;
   doubled = false;
   hintFlaps = 0;
-  if (shields > 0) {
-    shields -= 1;
-    shield = true;
-    save();
-  }
   spawn(336);
 }
 
@@ -661,9 +647,11 @@ function fillOver() {
   }
   document.getElementById("over-score").textContent = String(score);
   document.getElementById("over-best").textContent = String(best);
-  document.getElementById("over-coins").textContent = fmtZ(runCoins);
+  document.getElementById("over-coins").textContent = fmtCoins(runCoins);
   const purse = document.getElementById("over-purse");
   if (purse) purse.textContent = fmtZ(coins);
+  const om = document.getElementById("over-meter");
+  if (om) om.style.setProperty("--fill", String(coins % 10));
   const tier = medalTier(score);
   const nextAt = tier === "iris" ? null : tier === "gold" ? 80 : tier === "silver" ? 40 : tier === "bronze" ? 20 : 10;
   document.getElementById("over-next").textContent = nextAt ? "Next medal at " + nextAt : "The whole suburb heard you.";
@@ -671,7 +659,7 @@ function fillOver() {
   const line = document.getElementById("over-mission");
   if (line) {
     line.textContent = missionPaid
-      ? "Mission done · +" + fmtZ(mission.reward)
+      ? "Mission done · +" + fmtCoins(mission.reward)
       : mission.label + " · " + Math.min(missionN, mission.goal) + "/" + mission.goal;
   }
   const dpr = Math.min(2, backing);
@@ -701,9 +689,9 @@ function startGame(fromTitle) {
     lastDay = today;
     const bonus = 10 + (streak - 1) * 2;
     coins += bonus;
-    caption = streak > 1 ? "Vroeg op! Day " + streak + " · +" + fmtZ(bonus) : "Vroeg op! +" + fmtZ(bonus);
+    caption = streak > 1 ? "Vroeg op! Day " + streak + " · +" + fmtCoins(bonus) : "Vroeg op! +" + fmtCoins(bonus);
     captionT = 2.2;
-    dailyNote = "Early-bird bonus +" + fmtZ(bonus) + ".";
+    dailyNote = "Early-bird bonus +" + fmtCoins(bonus) + ".";
     save();
   }
   if (fromTitle) {
@@ -939,36 +927,6 @@ function renderShop() {
       grid.appendChild(btn);
     }
   }
-  const ups = document.getElementById("shop-ups");
-  ups.innerHTML = "";
-  for (const u of UPGRADES) {
-    const level = u.id === "shield" ? shields : u.id === "gap" ? gapLevel : sweetLevel;
-    const row = document.createElement("div");
-    row.className = "up-row";
-    const maxed = level >= u.max;
-    const cost = maxed ? 0 : u.costs[level];
-    const label = u.id === "shield" ? "Stock " + level + " / " + u.max : "Level " + level + " / " + u.max;
-    row.innerHTML =
-      '<div class="up-copy"><strong>' +
-      u.name +
-      "</strong><span>" +
-      u.line +
-      "</span><em>" +
-      label +
-      "</em></div>";
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "btn small";
-    b.textContent = maxed ? "Maxed" : fmtPrice(cost);
-    b.disabled = maxed;
-    b.addEventListener("pointerdown", (e) => {
-      e.stopPropagation();
-      e.preventDefault();
-      buyUpgrade(u.id);
-    });
-    row.appendChild(b);
-    ups.appendChild(row);
-  }
   const s = itemById(preview) || SKINS[0];
   const bar = document.getElementById("shop-action");
   const have = owned.includes(s.id);
@@ -987,7 +945,7 @@ function renderShop() {
     bar.textContent = "Unlock " + s.name + "  ·  " + fmtPrice(s.cost);
     bar.disabled = false;
   } else {
-    bar.textContent = "Need " + fmtZ(s.cost - coins) + " more";
+    bar.textContent = "Need " + fmtPrice(s.cost - coins) + " more";
     bar.classList.add("is-need");
     bar.disabled = false;
   }
@@ -1024,6 +982,68 @@ function renderShop() {
     syncUI();
   };
 }
+
+// Progress code, so the test link and the APK can share one save. Short on
+// purpose: numbers in base 36, owned items as a bit mask, a checksum at the end.
+// HF1-<best>.<coins>.<owned>.<head>.<finish>.<streak>.<day>.<mission>.<missionN>[.<extra>...]-<check>
+function codeCheck(body) {
+  let h = 2166136261;
+  for (let i = 0; i < body.length; i++) {
+    h ^= body.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return (h % 1679616).toString(36).padStart(4, "0");
+}
+function dayNum(key) {
+  const m = /^(\d+)-(\d+)-(\d+)$/.exec(key || "");
+  if (!m) return 0;
+  return Math.round(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000);
+}
+function dayKeyFromNum(n) {
+  if (!n) return "";
+  const d = new Date(n * 86400000);
+  return d.getUTCFullYear() + "-" + (d.getUTCMonth() + 1) + "-" + d.getUTCDate();
+}
+function exportCode() {
+  let mask = 0;
+  SKINS.forEach((s, i) => {
+    if (owned.includes(s.id)) mask |= 1 << i;
+  });
+  const idx = (id) => Math.max(0, SKINS.findIndex((s) => s.id === id));
+  const parts = [best, coins, mask, idx(head), idx(finish), streak, dayNum(lastDay), missionIx, missionN].concat(codeExtras());
+  const body = parts.map((n) => Math.max(0, n | 0).toString(36)).join(".");
+  return "HF1-" + body + "-" + codeCheck(body);
+}
+function importCode(raw) {
+  const code = String(raw || "").trim().replace(/\s+/g, "");
+  const m = /^HF1-([0-9a-z.]+)-([0-9a-z]{4})$/i.exec(code);
+  if (!m) return "That does not look like a Hadeda Flap code.";
+  const body = m[1].toLowerCase();
+  if (codeCheck(body) !== m[2].toLowerCase()) return "That code has a typo in it.";
+  const n = body.split(".").map((x) => parseInt(x, 36));
+  if (n.length < 9 || n.some((x) => !Number.isFinite(x) || x < 0)) return "That code is incomplete.";
+  best = Math.max(best, n[0]);
+  coins = n[1];
+  const got = SKINS.filter((s, i) => n[2] & (1 << i)).map((s) => s.id);
+  owned = Array.from(new Set(owned.concat(got, FREE_ITEMS)));
+  const h = SKINS[n[3]];
+  const f = SKINS[n[4]];
+  head = h && h.slot === "head" && owned.includes(h.id) ? h.id : "classic";
+  finish = f && f.slot === "finish" && owned.includes(f.id) ? f.id : "natural";
+  preview = head;
+  streak = Math.min(7, n[5]);
+  lastDay = dayKeyFromNum(n[6]) || lastDay;
+  missionIx = clamp(n[7], 0, MISSIONS.length - 1);
+  missionN = n[8];
+  applyCodeExtras(n.slice(9));
+  save();
+  return "";
+}
+// Later fields (the Weekly Log, earned items) append here.
+function codeExtras() {
+  return [];
+}
+function applyCodeExtras() {}
 
 function isWearing(id) {
   return head === id || finish === id;
@@ -1081,24 +1101,6 @@ function itemThumb(id) {
   return copy;
 }
 
-function buyUpgrade(id) {
-  const u = UPGRADES.find((x) => x.id === id);
-  const level = id === "shield" ? shields : id === "gap" ? gapLevel : sweetLevel;
-  if (level >= u.max) return;
-  const cost = u.costs[level];
-  if (coins < cost) {
-    toast("Not enough ZarBucks yet");
-    return;
-  }
-  coins -= cost;
-  if (id === "shield") shields += 1;
-  if (id === "gap") gapLevel += 1;
-  if (id === "sweet") sweetLevel += 1;
-  audio.coin();
-  save();
-  renderShop();
-  syncUI();
-}
 
 function onPrimary() {
   const first = audio.unlock();
@@ -1872,8 +1874,11 @@ function boot() {
       if (mode === "shop") renderShop();
     })
     .catch(() => {});
-  if (migratedFrom > 0 && !freezeSave) {
-    toast("Your " + migratedFrom + " koeksisters are now " + fmtZ(migratedFrom) + " in 10c coins");
+  if (!freezeSave && (migratedFrom > 0 || kitRefund > 0 || saveMigrated)) {
+    const bits = [];
+    if (migratedFrom > 0) bits.push("Your " + migratedFrom + " koeksisters are now " + migratedFrom + " ten-cent coins");
+    if (kitRefund > 0) bits.push("the old kit is retired: " + fmtCoins(kitRefund) + " back in your purse");
+    if (bits.length) toast(bits.join("; ").replace(/^t/, "T"));
     save();
   }
   ensureTheme("dawn", backing);
@@ -2027,6 +2032,40 @@ document.getElementById("tog-motion").addEventListener("pointerdown", (e) => {
   save();
   syncUI();
 });
+document.getElementById("btn-code-copy").addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  const code = exportCode();
+  const box = document.getElementById("code-box");
+  box.value = code;
+  box.hidden = false;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(code).then(
+      () => toast("Code copied"),
+      () => toast("Copy the code from the box")
+    );
+  } else toast("Copy the code from the box");
+});
+document.getElementById("btn-code-load").addEventListener("click", (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  const box = document.getElementById("code-box");
+  if (box.hidden || !box.value.trim()) {
+    box.hidden = false;
+    box.value = "";
+    box.focus();
+    toast("Paste the code, then tap Load again");
+    return;
+  }
+  const err = importCode(box.value);
+  if (err) {
+    toast(err);
+    return;
+  }
+  box.value = "";
+  toast("Progress loaded · " + fmtZ(coins) + " in the purse");
+  syncUI();
+});
 document.getElementById("btn-reset").addEventListener("pointerdown", (e) => {
   e.preventDefault();
   e.stopPropagation();
@@ -2036,9 +2075,6 @@ document.getElementById("btn-reset").addEventListener("pointerdown", (e) => {
   head = "classic";
   finish = "natural";
   preview = "classic";
-  gapLevel = 0;
-  sweetLevel = 0;
-  shields = 0;
   hintSeen = false;
   save();
   toast("Progress cleared");
@@ -2094,6 +2130,7 @@ canvas.addEventListener("pointerdown", (e) => {
 });
 window.addEventListener("keydown", (e) => {
   if (e.repeat) return;
+  if (e.target && e.target.closest && e.target.closest("input, textarea")) return;
   if (e.code === "Space" || e.code === "ArrowUp") {
     e.preventDefault();
     if (mode === "shop" || mode === "settings" || mode === "exit" || mode === "ad") return;

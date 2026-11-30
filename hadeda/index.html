@@ -73,12 +73,12 @@
       <p class="big-score" id="over-score">0</p>
       <p class="quip" id="over-quip">Ek sê niks nie, ek sê maar net.</p>
       <p class="meta-line">Best <strong id="over-best">0</strong> · This flight <strong id="over-coins">0c</strong></p>
-      <p class="meta-line">ZarBucks <strong id="over-purse">Z$0</strong></p>
+      <p class="meta-line">ZarBucks <strong id="over-purse">Z$0</strong> <span id="over-meter" class="coin-meter" style="--fill:0"></span></p>
       <p class="next-medal" id="over-next">Next medal at 10</p>
       <p class="mission-line" id="over-mission"></p>
       <button id="btn-again" class="btn primary" type="button">Fly again</button>
       <button id="btn-continue" class="btn ghost" type="button">One more flap</button>
-      <button id="btn-double" class="btn ghost" type="button" hidden>Double the ZarBucks</button>
+      <button id="btn-double" class="btn ghost" type="button" hidden>Double this flight's coins</button>
       <p id="continue-note" class="fine">A stoep card stands in for a rewarded advert. Nothing is loaded.</p>
       <button id="btn-over-shop" class="btn text" type="button">Wardrobe</button>
     </div>
@@ -95,8 +95,7 @@
         <div id="shop-skins" class="skin-grid"></div>
         <p class="section-label">Vere</p>
         <div id="shop-finish" class="skin-grid"></div>
-        <p class="section-label">Kit</p>
-        <div id="shop-ups"></div>
+        <p class="shop-note">Looks only. Nothing in the kas changes how Hettie flies.</p>
       </div>
       <div class="shop-foot">
         <button id="shop-action" class="btn primary" type="button">Wear it</button>
@@ -139,6 +138,9 @@
         <div class="up-row"><div class="up-copy"><strong>Reduced motion</strong><span>Less shake and fewer feathers.</span></div><button id="tog-motion" class="btn small" type="button" aria-pressed="false">Off</button></div>
         <div class="up-row"><div class="up-copy"><strong>Credits</strong><span>Nunito (OFL). Art and sound made for this game.</span></div></div>
         <div class="up-row"><div class="up-copy"><strong>Privacy</strong><span>Nothing leaves the phone. Scores stay on this device.</span><a class="text-link" href="privacy.html">Read the policy</a></div></div>
+        <div class="up-row code-row"><div class="up-copy"><strong>Move your progress</strong><span>Copy a code here and load it in the other app (test link or phone).</span>
+          <input id="code-box" class="code-box" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="HF1-…" hidden>
+          <span class="code-btns"><button id="btn-code-copy" class="btn small" type="button">Copy code</button><button id="btn-code-load" class="btn small ghost" type="button">Load code</button></span></div></div>
         <button id="btn-reset" class="btn ghost" type="button">Reset progress</button>
       </div>
       <div class="shop-foot">
