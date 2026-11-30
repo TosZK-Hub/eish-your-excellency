@@ -19,6 +19,7 @@ import {
   ZONE_TINT,
 } from "./art.js";
 import { createAudio } from "./audio.js";
+import { strokeAt, BEAT_LEN, FLAP_FRAMES } from "./rig.js";
 import { beginRewarded, completeRewarded } from "./ads.js";
 
 const W = 390;
@@ -244,6 +245,9 @@ let rings = [];
 let flyers = [];
 let floaters = [];
 let wingT = 0;
+let beatT = 9;
+let beatFrom = 0;
+let wingRising = false;
 let flapAgo = 9;
 let glide = 0;
 let shockT = 0;
@@ -513,6 +517,8 @@ function resetRun() {
   shake = 0;
   flash = 0;
   wingT = 0;
+  beatT = 9;
+  wingRising = false;
   flapAgo = 9;
   glide = 0;
   shockT = 0;
@@ -556,7 +562,10 @@ function flap() {
   bird.vy = FLAP_V;
   bird.sx = 1.16;
   bird.sy = 0.8;
-  wingT = 0.32;
+  wingT = BEAT_LEN;
+  // The power stroke starts on the tap, so the lift and the painted beat agree.
+  beatFrom = wing;
+  beatT = 0;
   flapAgo = 0;
   audio.flap();
   puff(4, 80, true);
@@ -1069,6 +1078,7 @@ function update(dt) {
       bird.y = 392 + Math.sin(time * 1.6) * 8;
       bird.rot = -0.18 + Math.sin(time * 1.6) * 0.06;
       wing = Math.sin(time * 5.2) * 0.75;
+      wingRising = Math.cos(time * 5.2) > 0;
       callEvery -= dt;
       if (callEvery <= 0) {
         callEvery = 8;
@@ -1079,6 +1089,7 @@ function update(dt) {
       bird.y = 214 + Math.sin(time * 1.8) * 4;
       bird.rot = -0.12;
       wing = Math.sin(time * 4.4) * 0.65;
+      wingRising = Math.cos(time * 4.4) > 0;
     }
   }
 
@@ -1142,11 +1153,21 @@ function update(dt) {
     bird.y += bird.vy * dt;
     const targetRot = clamp(bird.vy / 640, -0.48, 1.15);
     bird.rot += (targetRot - bird.rot) * Math.min(1, dt * 8);
-    if (wingT > 0) {
-      wingT -= dt;
-      const u = 1 - clamp(wingT / 0.32, 0, 1);
-      wing = u < 0.22 ? u / 0.22 : 1 - ((u - 0.22) / 0.78) * 1.85;
-    } else wing += (-0.18 - wing) * Math.min(1, dt * 5);
+    if (beatT < BEAT_LEN) {
+      const s = strokeAt(beatT, beatFrom);
+      wing = s.w;
+      wingRising = s.rising;
+      beatT += dt;
+      wingT = Math.max(0, BEAT_LEN - beatT);
+    } else {
+      // Between beats the wing settles to an open mid; a glide holds it there
+      // with a slow tremble of the primaries.
+      const rest = glide > 0.3 ? 0.08 + Math.sin(time * 9) * 0.05 : 0.12;
+      const next = wing + (rest - wing) * Math.min(1, dt * (glide > 0.3 ? 6 : 3.2));
+      wingRising = next > wing;
+      wing = next;
+      wingT = 0;
+    }
     flapAgo += dt;
     shockT = Math.max(0, shockT - dt);
     const glideWant = wingT <= 0 && bird.vy > 40 ? clamp((flapAgo - 0.42) / 0.3, 0, 1) : 0;
@@ -1269,7 +1290,14 @@ function update(dt) {
     bird.y += bird.vy * dt;
     bird.rot += dt * 2.4;
     // Crash tumble: wings flail for a beat, then fold.
-    wing = deadT < 0.55 ? (Math.sin(deadT * 38) > 0 ? 0.9 : -0.7) : -0.9;
+    if (deadT < 0.55) {
+      const k = 1 - deadT / 0.55;
+      wing = Math.sin(deadT * 30) * (0.55 + 0.4 * k);
+      wingRising = Math.cos(deadT * 30) > 0;
+    } else {
+      wing += (-0.9 - wing) * Math.min(1, dt * 9);
+      wingRising = false;
+    }
     glide = 0;
     blink = bird.vy === 0 ? 1 : 0;
     if (bird.y + 16 >= GROUND_Y) {
@@ -1418,6 +1446,7 @@ function render() {
   const birdTod = mode === "play" || mode === "dead" ? tod : theme === "night" ? 2.75 : theme === "sunset" ? 1.75 : theme === "dawn" ? 0.2 : 1.05;
   drawHadeda(ctx, {
     wing,
+    rising: wingRising,
     blink,
     skin: showSkin,
     beak: mode === "title" ? beak : 0,
@@ -1523,34 +1552,30 @@ function renderHettieSheet() {
   ctx.fillStyle = "#F3E6D8";
   ctx.fillRect(0, 0, W, H);
   const night = params.get("tod") === "night" ? 1 : 0;
-  const cells = [
-    ["Wing up", { wing: 0.9 }],
-    ["Wing mid", { wing: -0.18 }],
-    ["Wing down", { wing: -0.8 }],
-    ["Glide", { wing: -0.18, glide: 1 }],
-    ["Near miss", { wing: 0.9, shock: 1 }],
-    ["Crash tumble", { wing: -0.7, crash: 1, rot: 2.3 }],
-  ];
+  const cells = FLAP_FRAMES.map(([label, w, rising]) => [label, { wing: w, rising: !!rising }]);
+  cells.push(["Glide", { wing: 0.08, glide: 1 }]);
+  cells.push(["Near miss", { wing: 0.9, shock: 1 }]);
+  cells.push(["Crash tumble", { wing: -0.5, crash: 1, rot: 2.3 }]);
   cells.forEach(([label, p], i) => {
-    const col = i % 2;
-    const row = Math.floor(i / 2);
-    const cx = 105 + col * 185;
-    const cy = 150 + row * 245;
+    const col = i % 3;
+    const row = Math.floor(i / 3);
+    const cx = 70 + col * 125;
+    const cy = 118 + row * 182;
     ctx.save();
     ctx.translate(cx, cy);
     if (p.rot) ctx.rotate(p.rot);
-    ctx.scale(1.1, 1.1);
-    drawHadeda(ctx, { ...p, skin: "classic", time: 0.3 + i, night });
+    ctx.scale(0.78, 0.78);
+    drawHadeda(ctx, { ...p, skin: params.get("skin") || "classic", time: 0.3 + i, night });
     ctx.restore();
     ctx.fillStyle = "#2A221C";
-    ctx.font = "700 13px Nunito, sans-serif";
+    ctx.font = "700 12px Nunito, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(label, cx, cy + 112);
+    ctx.fillText(label, cx, cy + 84);
   });
   ctx.fillStyle = "#2A221C";
   ctx.font = "800 18px Nunito, sans-serif";
   ctx.textAlign = "left";
-  ctx.fillText("Hettie in flight" + (night ? " (night)" : ""), 16, 30);
+  ctx.fillText("Hettie's flap cycle" + (night ? " (night)" : ""), 16, 30);
 }
 
 function renderBirdSheet() {

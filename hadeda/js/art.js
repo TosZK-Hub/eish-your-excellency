@@ -1,4 +1,5 @@
 // Painted world. Sprites are compressed WebP; this file only places them.
+import { wingLayers } from "./rig.js";
 
 const R = 390 / 1080;
 
@@ -487,11 +488,6 @@ function wingSize(key, image) {
   return [dw, dw * (image.height / image.width)];
 }
 
-function posesFor(wing) {
-  if (wing > 0.28) return [["wing_up", 1]];
-  if (wing > -0.42) return [["wing_mid", 1]];
-  return [["wing_down", 1]];
-}
 
 export function drawHadeda(ctx, opt = {}) {
   if (!ready) return;
@@ -499,7 +495,7 @@ export function drawHadeda(ctx, opt = {}) {
   const bodyH = BODY_W * (body.height / body.width);
   const shoulderX = -BODY_W / 2 + 0.48 * BODY_W;
   const shoulderY = -bodyH / 2 + 0.36 * bodyH;
-  const poses = posesFor(opt.wing ?? 0);
+  const layers = wingLayers(opt.wing ?? 0, !!opt.rising);
   const skin = opt.skin || "classic";
   const pack = skin === "bronze" ? bronzeWing : img;
   const night = Math.max(0, Math.min(1, opt.night || 0));
@@ -513,13 +509,13 @@ export function drawHadeda(ctx, opt = {}) {
   const paintedFace = crash > 0.4 || shock > 0.15;
 
   ctx.save();
-  const lead = poses.slice().sort((a, b) => b[1] - a[1])[0];
-  if (lead && lead[1] > 0.2) {
-    ctx.globalAlpha = 1;
-    drawWing(ctx, lead[0], darkWing[lead[0]], shoulderX, shoulderY, bodyH, true, wingTilt * 0.7);
+  // Far wing: the same beat, a touch behind and darker.
+  for (const L of layers) {
+    ctx.globalAlpha = L.alpha;
+    drawWing(ctx, L.key, darkWing[L.key], shoulderX, shoulderY, bodyH, true, wingTilt * 0.7 + L.rot, L.scale);
     if (night > 0.02) {
-      ctx.globalAlpha = night;
-      drawWing(ctx, lead[0], nightTint.dark[lead[0]], shoulderX, shoulderY, bodyH, true, wingTilt * 0.7);
+      ctx.globalAlpha = L.alpha * night;
+      drawWing(ctx, L.key, nightTint.dark[L.key], shoulderX, shoulderY, bodyH, true, wingTilt * 0.7 + L.rot, L.scale);
     }
   }
   ctx.globalAlpha = 1;
@@ -548,14 +544,13 @@ export function drawHadeda(ctx, opt = {}) {
   } else if (opt.blink > 0.45) {
     drawLid(ctx, BODY_W, bodyH, night);
   }
-  for (const [key, a] of poses) {
-    if (a < 0.04) continue;
-    ctx.globalAlpha = a;
-    const source = skin === "bronze" ? pack[key] : img[key];
-    drawWing(ctx, key, source, shoulderX, shoulderY, bodyH, false, wingTilt);
+  for (const L of layers) {
+    ctx.globalAlpha = L.alpha;
+    const source = skin === "bronze" ? pack[L.key] : img[L.key];
+    drawWing(ctx, L.key, source, shoulderX, shoulderY, bodyH, false, wingTilt + L.rot, L.scale);
     if (night > 0.02 && skin !== "bronze") {
-      ctx.globalAlpha = a * night;
-      drawWing(ctx, key, nightTint[key], shoulderX, shoulderY, bodyH, false, wingTilt);
+      ctx.globalAlpha = L.alpha * night;
+      drawWing(ctx, L.key, nightTint[L.key], shoulderX, shoulderY, bodyH, false, wingTilt + L.rot, L.scale);
     }
   }
   ctx.globalAlpha = 1;
@@ -651,10 +646,10 @@ function drawShock(ctx, bw, bh, k, night) {
   }
 }
 
-function drawWing(ctx, key, source, shoulderX, shoulderY, bodyH, far, tilt = 0) {
+function drawWing(ctx, key, source, shoulderX, shoulderY, bodyH, far, tilt = 0, span = 1) {
   const [dw, dh] = wingSize(key, img[key]);
   const root = ROOT[key];
-  const scale = far ? 0.72 : 1;
+  const scale = (far ? 0.72 : 1) * span;
   const ox = far ? BODY_W * 0.04 : 0;
   const oy = far ? -bodyH * 0.08 : 0;
   const w = dw * scale;

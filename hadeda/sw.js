@@ -1,10 +1,11 @@
-const CACHE = "hadeda-flap-v7";
+const CACHE = "hadeda-flap-v8";
 const FILES = [
   "./",
   "./index.html",
   "./css/game.css",
   "./js/game.js",
   "./js/art.js",
+  "./js/rig.js",
   "./js/audio.js",
   "./js/ads.js",
   "./js/pack-art.js",
